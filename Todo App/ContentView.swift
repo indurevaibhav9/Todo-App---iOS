@@ -12,68 +12,139 @@ struct ContentView: View {
     @Environment(\.managedObjectContext) private var viewContext
 
     @FetchRequest(
-        sortDescriptors: [NSSortDescriptor(keyPath: \Item.timestamp, ascending: true)],
-        animation: .default)
+        sortDescriptors: [
+            NSSortDescriptor(keyPath: \Item.createdAt, ascending: true)
+        ],
+        animation: .default
+    )
     private var items: FetchedResults<Item>
+
+    @State private var newTitle: String = ""
 
     var body: some View {
         NavigationView {
             List {
                 ForEach(items) { item in
                     NavigationLink {
-                        Text("Item at \(item.timestamp!, formatter: itemFormatter)")
+                        detailView(for: item)
                     } label: {
-                        Text(item.timestamp!, formatter: itemFormatter)
+                        listRowView(for: item)
                     }
                 }
                 .onDelete(perform: deleteItems)
             }
+            .navigationTitle("Todo")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    TextField("New Item", text: $newTitle)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .frame(width: 200)
+                }
+
                 ToolbarItem(placement: .navigationBarTrailing) {
                     EditButton()
                 }
+
                 ToolbarItem {
                     Button(action: addItem) {
                         Label("Add Item", systemImage: "plus")
                     }
+                    .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+
             Text("Select an item")
+                .foregroundColor(.secondary)
         }
     }
 
+    // MARK: - Row View
+    private func listRowView(for item: Item) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(item.title ?? "Untitled")
+                    .font(.headline)
+                    .foregroundColor(.blue)
+                    .lineLimit(1)
+
+                if let date = item.createdAt {
+                    Text(date, formatter: itemFormatter)
+                        .font(.caption)
+                        .foregroundColor(.gray)
+                }
+            }
+
+            Spacer()
+
+            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                .foregroundColor(item.isCompleted ? .green : .red)
+        }
+        .strikethrough(item.isCompleted)
+    }
+
+    // MARK: - Detail View
+    private func detailView(for item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(item.title ?? "Untitled")
+                .font(.title)
+                .fontWeight(.bold)
+
+            if let date = item.createdAt {
+                Text("Created at:")
+                    .font(.caption)
+                    .foregroundColor(.gray)
+
+                Text(date, formatter: itemFormatter)
+            }
+
+            Text(item.isCompleted ? "Status: Done" : "Status: Pending")
+                .font(.headline)
+                .foregroundColor(item.isCompleted ? .green : .red)
+
+            Button(item.isCompleted ? "Undo" : "Mark as Complete") {
+                item.isCompleted.toggle()
+                saveContext()
+            }
+            .buttonStyle(.borderedProminent)
+
+            Spacer()
+        }
+        .padding()
+        .navigationTitle("Details")
+    }
+
+    // MARK: - Add Item
     private func addItem() {
         withAnimation {
             let newItem = Item(context: viewContext)
-            newItem.timestamp = Date()
+            newItem.title = newTitle
+            newItem.createdAt = Date()
+            newItem.isCompleted = false
 
-            do {
-                try viewContext.save()
-            } catch {
-                // Replace this implementation with code to handle the error appropriately.
-                // fatalError() causes the application to generate a crash log and terminate. You should not use this function in a shipping application, although it may be useful during development.
-                let nsError = error as NSError
-                fatalError("Unresolved error \(nsError), \(nsError.userInfo)")
-            }
+            saveContext()
+            newTitle = ""
         }
     }
 
+    // MARK: - Delete Item
     private func deleteItems(offsets: IndexSet) {
         withAnimation {
             offsets.map { items[$0] }.forEach(viewContext.delete)
+            saveContext()
+        }
+    }
 
-            do {
-                try viewContext.save()
-            } catch {
-                // Replace this implementation with code to handle the error appropriately.
-                // fatalError() causes the application to generate a crash log and terminate. You should not use this function in a shipping application, although it may be useful during development.
-                let nsError = error as NSError
-                fatalError("Unresolved error \(nsError), \(nsError.userInfo)")
-            }
+    // MARK: - Save Context
+    private func saveContext() {
+        do {
+            try viewContext.save()
+        } catch {
+            print("Core Data save error:", error.localizedDescription)
         }
     }
 }
 
+// MARK: - Date Formatter
 private let itemFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.dateStyle = .short
@@ -82,5 +153,9 @@ private let itemFormatter: DateFormatter = {
 }()
 
 #Preview {
-    ContentView().environment(\.managedObjectContext, PersistenceController.preview.container.viewContext)
+    ContentView()
+        .environment(
+            \.managedObjectContext,
+            PersistenceController.preview.container.viewContext
+        )
 }
